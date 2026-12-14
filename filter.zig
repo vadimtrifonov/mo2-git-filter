@@ -12,6 +12,14 @@ const volatile_sections = [_][]const u8{
     "[CompletedWindowTutorials]",
 };
 
+/// Keys in the `[General]` section of `meta.ini` that MO2 refreshes from Nexus.
+const volatile_keys = [_][]const u8{
+    "lastNexusQuery",
+    "lastNexusUpdate",
+    "nexusLastModified",
+    "nexusDescription",
+};
+
 /// The trimmed header if the line starts a section.
 fn sectionHeader(line: []const u8) ?[]const u8 {
     const text = std.mem.trim(u8, line, " \t");
@@ -25,11 +33,13 @@ fn volatileSection(header: []const u8) bool {
     return false;
 }
 
-fn timestamp(line: []const u8) bool {
+fn volatileKey(line: []const u8) bool {
     const equals = std.mem.indexOfScalar(u8, line, '=') orelse return false;
     const key = std.mem.trim(u8, line[0..equals], " \t");
-    return std.ascii.eqlIgnoreCase(key, "lastNexusQuery") or
-        std.ascii.eqlIgnoreCase(key, "lastNexusUpdate");
+    for (volatile_keys) |name| {
+        if (std.ascii.eqlIgnoreCase(key, name)) return true;
+    }
+    return false;
 }
 
 /// Retained lines keep their exact bytes.
@@ -49,7 +59,7 @@ pub fn clean(allocator: Allocator, mode: Mode, input: []const u8, output: *Buffe
             .config => volatileSection(header),
             .meta => std.ascii.eqlIgnoreCase(header, "[General]"),
         };
-        const skip = filtered_section and (mode == .config or timestamp(line));
+        const skip = filtered_section and (mode == .config or volatileKey(line));
         if (!skip) try output.appendSlice(allocator, raw);
         start = next;
     }
@@ -110,10 +120,10 @@ test "config removes only the five volatile sections and normalizes the ending" 
     try expectClean(.config, "[General]\nx=1", "[General]\nx=1\n");
 }
 
-test "meta removes only timestamp keys in General without reformatting" {
+test "meta removes only volatile keys in General without reformatting" {
     try expectClean(.meta, "[General]\r\nlastNexusQuery=old\r\nlastNexusUpdate=old\r\nversion=1\r\n" ++
-        "newestVersion=2\r\nnexusLastModified=keep\r\nnotes=lastNexusQuery=keep\r\n" ++
-        "[installedFiles]\r\nlastNexusUpdate=keep\r\n1\\fileid=42", "[General]\r\nversion=1\r\nnewestVersion=2\r\nnexusLastModified=keep\r\n" ++
+        "newestVersion=2\r\nnexusLastModified=old\r\nnexusDescription=\"[b]old[/b]\\n<br />\"\r\n" ++
+        "notes=lastNexusQuery=keep\r\n[installedFiles]\r\nlastNexusUpdate=keep\r\n1\\fileid=42", "[General]\r\nversion=1\r\nnewestVersion=2\r\n" ++
         "notes=lastNexusQuery=keep\r\n[installedFiles]\r\nlastNexusUpdate=keep\r\n1\\fileid=42");
     try expectClean(.meta, "[general]\n  LASTNEXUSQUERY =old\nlastNexusUpdateExtra=keep\nnotes=\xff\n\n", "[general]\nlastNexusUpdateExtra=keep\nnotes=\xff\n\n");
     try expectClean(.meta, "[General]\nlastNexusUpdate=old", "[General]\n");

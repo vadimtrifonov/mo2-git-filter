@@ -6,7 +6,7 @@ It keeps values that MO2 rewrites during normal use out of diffs and commits, wh
 It removes:
 
 - the `recentDirectories`, `Widgets`, `Servers`, `Geometry`, and `CompletedWindowTutorials` sections of `ModOrganizer.ini`;
-- `lastNexusQuery` and `lastNexusUpdate` from the `[General]` section of `mods/*/meta.ini`.
+- the Nexus timestamps `lastNexusQuery`, `lastNexusUpdate`, and `nexusLastModified`, and the cached mod page description `nexusDescription`, from the `[General]` section of `mods/*/meta.ini`.
 
 Git commands that write these files, such as `checkout`, `restore`, `stash`, and `reset`, write them without the removed values.
 
