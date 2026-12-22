@@ -2,7 +2,15 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Buffer = std.ArrayList(u8);
 
-pub const Mode = enum { config, meta };
+const Mode = enum { config, meta };
+
+pub fn cleanConfig(allocator: Allocator, input: []const u8, output: *Buffer) !void {
+    try clean(allocator, .config, input, output);
+}
+
+pub fn cleanMeta(allocator: Allocator, input: []const u8, output: *Buffer) !void {
+    try clean(allocator, .meta, input, output);
+}
 
 const volatile_sections = [_][]const u8{
     "[recentDirectories]",
@@ -45,9 +53,7 @@ fn volatileKey(line: []const u8) bool {
 /// Retained lines keep their exact bytes.
 /// Config output ends with one newline, because a removed final section leaves
 /// behind the blank line that separates sections.
-pub fn clean(allocator: Allocator, mode: Mode, input: []const u8, output: *Buffer) !void {
-    output.clearRetainingCapacity();
-
+fn clean(allocator: Allocator, comptime mode: Mode, input: []const u8, output: *Buffer) !void {
     // Whether the current section is one this mode removes lines from.
     var filtered_section = false;
     var start: usize = 0;
@@ -71,7 +77,7 @@ pub fn clean(allocator: Allocator, mode: Mode, input: []const u8, output: *Buffe
     }
 }
 
-fn expectClean(mode: Mode, input: []const u8, expected: []const u8) !void {
+fn expectClean(comptime mode: Mode, input: []const u8, expected: []const u8) !void {
     var output: Buffer = .empty;
     defer output.deinit(std.testing.allocator);
     try clean(std.testing.allocator, mode, input, &output);

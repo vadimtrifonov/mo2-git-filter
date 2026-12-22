@@ -2,7 +2,13 @@ const std = @import("std");
 const io = std.testing.io;
 const Dir = std.Io.Dir;
 const Allocator = std.mem.Allocator;
-const rules = "*.ini text eol=crlf\n/ModOrganizer.ini filter=mo2-config\n/mods/*/meta.ini filter=mo2-meta\n";
+const rules =
+    \\*.ini text eol=crlf
+    \\/ModOrganizer.ini filter=mo2-config
+    \\/mods/*/meta.ini filter=mo2-meta
+    \\/tools/Synthesis/PipelineSettings.json filter=synthesis-pipeline
+    \\
+;
 
 fn run(allocator: Allocator, cwd: []const u8, argv: []const []const u8) ![]const u8 {
     const result = try std.process.run(allocator, io, .{ .argv = argv, .cwd = .{ .path = cwd } });
@@ -11,6 +17,13 @@ fn run(allocator: Allocator, cwd: []const u8, argv: []const []const u8) ![]const
         return error.CommandFailed;
     }
     return std.mem.trimEnd(u8, result.stdout, "\r\n");
+}
+
+fn register(allocator: Allocator, root: []const u8, comptime driver: []const u8, comptime mode: []const u8) !void {
+    const key = "filter." ++ driver;
+    const command = "tools/mo2-git-filter/mo2-git-filter.exe " ++ mode;
+    _ = try run(allocator, root, &.{ "git", "config", "--local", key ++ ".process", command });
+    _ = try run(allocator, root, &.{ "git", "config", "--local", key ++ ".required", "true" });
 }
 
 fn put(root: []const u8, name: []const u8, content: []const u8) !void {
@@ -40,13 +53,9 @@ test "registered drivers filter through Git and fail without the executable" {
 
     _ = try run(allocator, temporary_path, &.{ "git", "init", "--quiet", root });
     try Dir.cwd().copyFile(executable, Dir.cwd(), installed, io, .{ .make_path = true });
-    for ([_][]const u8{ "config", "meta" }) |mode| {
-        const process = try std.fmt.allocPrint(allocator, "filter.mo2-{s}.process", .{mode});
-        const required = try std.fmt.allocPrint(allocator, "filter.mo2-{s}.required", .{mode});
-        const command = try std.fmt.allocPrint(allocator, "tools/mo2-git-filter/mo2-git-filter.exe {s}", .{mode});
-        _ = try run(allocator, root, &.{ "git", "config", "--local", process, command });
-        _ = try run(allocator, root, &.{ "git", "config", "--local", required, "true" });
-    }
+    try register(allocator, root, "mo2-config", "config");
+    try register(allocator, root, "mo2-meta", "meta");
+    try register(allocator, root, "synthesis-pipeline", "synthesis");
     _ = try run(allocator, root, &.{ "git", "config", "--local", "core.ignorecase", "true" });
     try Dir.cwd().createDirPath(io, try std.fs.path.join(allocator, &.{ root, "mods/Filter Test" }));
     try Dir.cwd().createDirPath(io, try std.fs.path.join(allocator, &.{ root, "subdirectory" }));
@@ -72,6 +81,15 @@ test "registered drivers filter through Git and fail without the executable" {
     const subdirectory = try std.fs.path.join(allocator, &.{ root, "subdirectory" });
     try expectHash(allocator, subdirectory, "../ModOrganizer.ini", "[General]\nx=1\n");
     try expectHash(allocator, subdirectory, "../mods/Filter Test/Meta.ini", "[General]\nversion=1\n");
+
+    const pipeline = "tools/Synthesis/PipelineSettings.json";
+    const prefix =
+        \\{"Profiles":[{"Groups":[{"Patchers":[{"TargetCommit":"abc","LastSuccessfulRun":
+    ;
+    const suffix = "}]}]}]}";
+    try Dir.cwd().createDirPath(io, try std.fs.path.join(allocator, &.{ root, "tools/Synthesis" }));
+    try put(root, pipeline, prefix ++ "{\"Commit\":\"abc\"}" ++ suffix);
+    try expectHash(allocator, root, pipeline, prefix ++ "null" ++ suffix);
 
     try put(root, "unfiltered", metadata);
     const raw = try run(allocator, root, &.{ "git", "hash-object", "--no-filters", "-w", "unfiltered" });
